@@ -168,6 +168,7 @@ model RSVP {
   jobTitle       String?
   vehiclePlate   String?
   notes          String?
+  hidden         Boolean          @default(false)
 
   createdAt      DateTime         @default(now())
 

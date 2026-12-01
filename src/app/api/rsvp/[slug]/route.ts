@@ -116,7 +116,7 @@ export async function GET(
 
   const [rsvps, counts] = await Promise.all([
     prisma.rSVP.findMany({
-      where: { cardId: card.id },
+      where: { cardId: card.id, hidden: false },
       orderBy: { createdAt: "desc" },
       take: 200,
     }),

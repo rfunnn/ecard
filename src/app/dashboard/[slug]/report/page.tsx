@@ -85,6 +85,7 @@ export default async function ReportPage({ params }: Props) {
     vehiclePlate:  r.vehiclePlate ?? null,
     notes:         r.notes        ?? null,
     createdAt:     r.createdAt.toISOString(),
+    hidden:        r.hidden,
   }))
 
   return (

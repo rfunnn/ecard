@@ -1,12 +1,13 @@
 "use client"
 
-import { useState, useMemo, useCallback } from "react"
+import { useState, useMemo, useCallback, useTransition } from "react"
 import Link from "next/link"
 import {
   ArrowLeft, Download, Users, Eye, CheckCircle2,
   XCircle, HelpCircle, Search, MessageSquare,
-  MapPin, Phone, Music, ExternalLink,
+  MapPin, Phone, Music, ExternalLink, EyeOff, Trash2,
 } from "lucide-react"
+import { toggleHideWish, deleteWish } from "@/app/dashboard/[slug]/report/actions"
 
 interface RSVP {
   id:            string
@@ -23,6 +24,7 @@ interface RSVP {
   vehiclePlate:  string | null
   notes:         string | null
   createdAt:     string
+  hidden:        boolean
 }
 
 interface Props {
@@ -75,6 +77,11 @@ export function ReportClient({
   const [search,     setSearch]     = useState("")
   const [filter,     setFilter]     = useState<"ALL" | "ATTENDING" | "MAYBE" | "NOT_ATTENDING">("ALL")
   const [activeTab,  setActiveTab]  = useState<"list" | "wishes">("list")
+  const [hiddenIds,  setHiddenIds]  = useState<Record<string, boolean>>(
+    () => Object.fromEntries(rsvps.filter(r => r.hidden).map(r => [r.id, true]))
+  )
+  const [deletedIds, setDeletedIds] = useState<Set<string>>(new Set())
+  const [isPending,  startTransition] = useTransition()
 
   const filtered = useMemo(() => {
     let list = rsvps
@@ -84,6 +91,30 @@ export function ReportClient({
   }, [rsvps, filter, search])
 
   const wishes = useMemo(() => rsvps.filter(r => r.message?.trim()), [rsvps])
+
+  function handleToggleHide(id: string) {
+    const nextHidden = !hiddenIds[id]
+    setHiddenIds(prev => ({ ...prev, [id]: nextHidden }))
+    startTransition(async () => {
+      try {
+        await toggleHideWish(id, nextHidden)
+      } catch {
+        setHiddenIds(prev => ({ ...prev, [id]: !nextHidden }))
+      }
+    })
+  }
+
+  function handleDelete(id: string, guestName: string) {
+    if (!confirm(lang ? `Padam ucapan daripada ${guestName}?` : `Delete wish from ${guestName}?`)) return
+    setDeletedIds(prev => new Set(prev).add(id))
+    startTransition(async () => {
+      try {
+        await deleteWish(id)
+      } catch {
+        setDeletedIds(prev => { const s = new Set(prev); s.delete(id); return s })
+      }
+    })
+  }
 
   const exportCsv = useCallback(() => {
     const q = (s: string | null) => `"${(s ?? "").replace(/"/g, '""')}"`
@@ -325,25 +356,59 @@ export function ReportClient({
               </div>
             ) : (
               <div className="space-y-3">
-                {wishes.map(r => (
-                  <div
-                    key={r.id}
-                    className="bg-white rounded-2xl border border-gray-100 px-5 py-4"
-                  >
-                    <div className="flex items-center gap-2 mb-2">
-                      <span className="text-sm font-semibold text-gray-900">{r.guestName}</span>
-                      <AttendanceBadge status={r.attendance} lang={lang} />
+                {wishes.filter(r => !deletedIds.has(r.id)).map(r => {
+                  const isHidden = !!hiddenIds[r.id]
+                  return (
+                    <div
+                      key={r.id}
+                      className={`bg-white rounded-2xl border px-5 py-4 transition-opacity ${
+                        isHidden ? "opacity-50 border-gray-100" : "border-gray-100"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2 mb-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-semibold text-gray-900">{r.guestName}</span>
+                          <AttendanceBadge status={r.attendance} lang={lang} />
+                          {isHidden && (
+                            <span className="text-[10px] font-semibold text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">
+                              {lang ? "Disembunyikan" : "Hidden"}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            onClick={() => handleToggleHide(r.id)}
+                            disabled={isPending}
+                            title={isHidden ? (lang ? "Tunjuk ucapan" : "Show wish") : (lang ? "Sembunyikan ucapan" : "Hide wish")}
+                            className={`p-1.5 rounded-lg transition-colors ${
+                              isHidden
+                                ? "bg-gray-100 text-gray-400 hover:bg-gray-200"
+                                : "hover:bg-gray-100 text-gray-300 hover:text-gray-500"
+                            }`}
+                          >
+                            <EyeOff className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => handleDelete(r.id, r.guestName)}
+                            disabled={isPending}
+                            title={lang ? "Padam ucapan" : "Delete wish"}
+                            className="p-1.5 rounded-lg hover:bg-red-50 text-gray-300 hover:text-red-500 transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <p className={`text-sm italic leading-relaxed ${isHidden ? "text-gray-400" : "text-gray-600"}`}>
+                        &ldquo;{r.message}&rdquo;
+                      </p>
+                      <p className="text-[10px] text-gray-300 mt-2">
+                        {new Date(r.createdAt).toLocaleDateString("en-MY", {
+                          day: "numeric", month: "long", year: "numeric",
+                        })}
+                      </p>
                     </div>
-                    <p className="text-sm text-gray-600 italic leading-relaxed">
-                      &ldquo;{r.message}&rdquo;
-                    </p>
-                    <p className="text-[10px] text-gray-300 mt-2">
-                      {new Date(r.createdAt).toLocaleDateString("en-MY", {
-                        day: "numeric", month: "long", year: "numeric",
-                      })}
-                    </p>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </div>
