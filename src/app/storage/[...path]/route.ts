@@ -6,6 +6,8 @@ import { NextRequest, NextResponse } from "next/server"
 
 const ENDPOINT = (process.env.STORAGE_ENDPOINT ?? "http://localhost:9000").replace(/\/$/, "")
 const BUCKET   = process.env.STORAGE_BUCKET ?? "ecard"
+// Legacy bucket name used before migration to Contabo
+const LEGACY_BUCKET = "ecard"
 
 interface RouteContext {
   params: Promise<{ path: string[] }>
@@ -14,12 +16,13 @@ interface RouteContext {
 export async function GET(_req: NextRequest, { params }: RouteContext) {
   const { path } = await params
 
-  // Only serve objects from the configured bucket — reject anything else
-  if (path[0] !== BUCKET || path.length < 2) {
+  if ((path[0] !== BUCKET && path[0] !== LEGACY_BUCKET) || path.length < 2) {
     return new NextResponse("Not found", { status: 404 })
   }
 
-  const upstream = `${ENDPOINT}/${path.join("/")}`
+  // Always fetch from current bucket regardless of legacy name in URL
+  const key = path.slice(1).join("/")
+  const upstream = `${ENDPOINT}/${BUCKET}/${key}`
 
   let res: Response
   try {
